@@ -25,7 +25,7 @@ from sphinx.util import logging
 from sphinx.util.docutils import SphinxDirective
 from sphinx.util.fileutil import copy_asset
 
-__version__ = "0.0.17"
+__version__ = "0.0.18"
 
 logger = logging.getLogger(__name__)
 
@@ -192,18 +192,17 @@ class DrawIOConverter(ImageConverter):
         if name is None:
             return None
 
-        for index, diagram in enumerate(ET.parse(input_abspath).getroot()):
-            if diagram.tag != "diagram":
-                continue
-            if diagram.attrib["name"] == name:
+        diagrams = [d for d in ET.parse(input_abspath).getroot() if d.tag == "diagram"]
+        for index, diagram in enumerate(diagrams):
+            if diagram.attrib.get("name") == name:
                 return index
 
         raise DrawIOError(f"draw.io file {input_abspath} has no diagram named: {name}")
 
     @staticmethod
     def num_pages_in_file(input_abspath: Path) -> int:
-        # Each diagram/page is a direct child of the root element
-        return len(ET.parse(input_abspath).getroot())
+        # Each diagram/page is a <diagram> child of the root element
+        return sum(1 for d in ET.parse(input_abspath).getroot() if d.tag == "diagram")
 
     def _drawio_export(self, input_abspath, options, out_filename):
         builder = self.app.builder
@@ -226,7 +225,10 @@ class DrawIOConverter(ImageConverter):
         elif page_index is None:
             page_index = 0
 
-        page_index = str(page_index)
+        # The directive options are 0-based. draw.io's --page-index is 1-based
+        # since draw.io v27.0.2: older 27+ releases silently export the wrong
+        # page for a 0-based value, and current ones reject 0.
+        page_index = str(page_index + 1)
 
         scale = str(
             options.get("export-scale", builder.config.drawio_default_export_scale)
